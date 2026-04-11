@@ -83,6 +83,7 @@ def ask_claude(user_message: str) -> str:
             max_tokens=400,
             system=USER_PROFILE,
             messages=conversation_history,
+            timeout=25.0,  # LINEのreplyトークンは30秒で失効するため余裕を持たせる
         )
         reply = response.content[0].text
 
@@ -90,8 +91,13 @@ def ask_claude(user_message: str) -> str:
         conversation_history.append({"role": "assistant", "content": reply})
         return reply
 
+    except anthropic.APITimeoutError:
+        log.error("Claude API タイムアウト")
+        conversation_history.pop()  # 失敗したメッセージを履歴から除去
+        return "ごめん、少し時間がかかりすぎた😅 もう一回聞いてみて！"
     except Exception as e:
         log.error(f"Claude API エラー: {e}")
+        conversation_history.pop()  # 失敗したメッセージを履歴から除去
         return "ごめん、今ちょっと調子悪い😅 もう一回聞いてみて！"
 
 
@@ -148,14 +154,17 @@ def handle_message(event):
 
     log.info(f"返信: {reply_text[:50]}...")
 
-    with ApiClient(configuration) as api_client:
-        line_bot_api = MessagingApi(api_client)
-        line_bot_api.reply_message(
-            ReplyMessageRequest(
-                reply_token=event.reply_token,
-                messages=[TextMessage(text=reply_text)],
+    try:
+        with ApiClient(configuration) as api_client:
+            line_bot_api = MessagingApi(api_client)
+            line_bot_api.reply_message(
+                ReplyMessageRequest(
+                    reply_token=event.reply_token,
+                    messages=[TextMessage(text=reply_text)],
+                )
             )
-        )
+    except Exception as e:
+        log.error(f"LINE API 返信エラー: {e}")
 
 
 # ── ヘルスチェック ──────────────────────────────────────────────
